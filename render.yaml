@@ -1,14 +1,13 @@
-# Render Blueprint — deploys Flowspace as a single web service that serves
-# both the API and the built React client. Bring your own MongoDB (Atlas free
-# tier) and set MONGO_URI in the dashboard.
+# Render Blueprint — backend only. The React client is deployed separately on
+# Vercel; this service runs the Express REST API + Socket.io server. Bring your
+# own MongoDB (Atlas free tier) and set MONGO_URI in the dashboard.
 services:
   - type: web
-    name: flowspace
+    name: flowspace-api
     runtime: node
     plan: free
-    # --include=dev so Vite (a devDependency) is available to build the client,
-    # even though the service runs with NODE_ENV=production.
-    buildCommand: npm install --include=dev && npm run build --workspace client
+    # No Vite build here — the client is built and hosted by Vercel.
+    buildCommand: npm install
     startCommand: npm start --workspace server
     healthCheckPath: /health
     envVars:
@@ -18,3 +17,9 @@ services:
         generateValue: true # Render generates a strong secret
       - key: MONGO_URI
         sync: false # set manually — your MongoDB Atlas connection string
+      - key: CLIENT_ORIGIN
+        sync: false # set manually — your Vercel app origin (https://<app>.vercel.app)
+      # Setting CLIENT_ORIGIN makes the server use SameSite=None; Secure auth
+      # cookies so the browser sends them cross-site (Vercel → Render), and
+      # locks CORS/Socket.io to that origin. Override with COOKIE_SAMESITE
+      # only if your setup needs different cookie semantics.

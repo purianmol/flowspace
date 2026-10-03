@@ -18,6 +18,15 @@ if (missing.length > 0) {
 
 const isTest = process.env.NODE_ENV === 'test';
 
+// Explicit clientOrigin in production means the SPA lives on another origin
+// (e.g. Vercel → Render), so the auth cookie must be SameSite=None (with Secure)
+// to be sent cross-site. Same-origin deployments keep the stricter Lax default.
+// Override with COOKIE_SAMESITE if your topology needs something else.
+const explicitClientOrigin = Boolean(process.env.CLIENT_ORIGIN);
+const cookieSameSite =
+  process.env.COOKIE_SAMESITE ||
+  (isProd && explicitClientOrigin ? 'none' : 'lax');
+
 export const env = {
   port: Number(process.env.PORT) || 4000,
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -34,4 +43,5 @@ export const env = {
   // Optional: when set, Socket.io uses a Redis pub/sub adapter so rooms work
   // across multiple server instances (horizontal scaling).
   redisUrl: process.env.REDIS_URL || '',
+  cookieSameSite,
 };

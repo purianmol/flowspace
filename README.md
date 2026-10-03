@@ -1,7 +1,5 @@
 # Flowspace
 
-**[▶ Live demo](https://flowspace-304e.onrender.com)** — sign up and create a board (free-tier host, so the first load may take ~50s to wake).
-
 A collaborative, real-time project board — a mini Linear/Trello. Multiple people
 work on the same board at once: create lists, add cards, drag cards between lists,
 and **every change appears instantly for everyone** viewing the board (no refresh),
@@ -29,14 +27,14 @@ cookie sessions, validation, and pagination (`npm test`).
 
 | Concern | Approach |
 |---------|----------|
-| **Auth storage** | JWT in an **httpOnly, SameSite=Lax cookie** — not readable by page JS (XSS-safe). Bearer header still accepted for API/test clients. |
+| **Auth storage** | JWT in an **httpOnly cookie** — not readable by page JS (XSS-safe). `SameSite=Lax` for same-origin deploys, `SameSite=None; Secure` for the Vercel → Render split. Bearer header still accepted for API/test clients. |
 | **Brute force** | `express-rate-limit` on `/auth/login` and `/auth/register` (per-IP window; disabled under test). |
 | **Input validation** | **Zod** schemas validate/normalize every mutating request body before it reaches a controller; failures return `400`. |
 | **Pagination** | Boards use `limit`/`offset`; the activity feed uses **cursor pagination** (`_id`-based) with `nextCursor`. |
 | **Atomic deletes** | Board deletion cascades lists/cards/activity inside a **MongoDB transaction**, with a sequential fallback on single-node deployments. |
 | **Horizontal scaling** | Socket.io uses a **Redis pub/sub adapter** when `REDIS_URL` is set, so `board:<id>` rooms broadcast across instances. |
 | **Reconnect resync** | On socket reconnect, the client re-joins the room **and re-fetches board + history**, so events missed while offline are recovered (not silently dropped). |
-| **CORS** | Locked to `CLIENT_ORIGIN` with `credentials: true` (required for the cookie). |
+| **CORS** | Locked to `CLIENT_ORIGIN` with `credentials: true` (required for the cookie); Socket.io uses the same allow-list. |
 
 **Out of scope** (would matter for a real deployment, intentionally omitted here):
 password reset / account recovery, email verification, and refresh-token rotation.
@@ -240,25 +238,96 @@ manage members; a **member** can edit lists and cards.
 
 ---
 
-## Deploy (Render + MongoDB Atlas)
+## Deploy (Vercel + Render + MongoDB Atlas)
 
-The repo includes a [`render.yaml`](render.yaml) blueprint. In production the
-server also serves the built React app, so the whole thing runs as **one Render
-web service** on a single origin (which keeps the httpOnly cookie first-party).
+The React client is hosted on **Vercel** and the Express/Socket.io API on
+**Render**. They run on different origins, so:
 
-1. **Database — MongoDB Atlas (free):** create an M0 cluster, add a database
-   user, allow network access from anywhere (`0.0.0.0/0`), and copy the
-   connection string (append the db name, e.g. `.../flowspace`).
-2. **Render:** New → **Blueprint** → connect this repo. Render reads
-   `render.yaml` and provisions the service (build: install + `vite build`,
-   start: `node src/index.js`).
-3. **Set `MONGO_URI`** in the service's Environment to your Atlas string.
-   `JWT_SECRET` is generated automatically; `NODE_ENV=production` is preset.
-4. Deploy. The app is served at `https://<service>.onrender.com` — API, client,
-   and Socket.io all on that one origin.
+- the client sends REST and WebSocket traffic to the Render service using
+  `VITE_API_URL`;
+- the server allows that origin in CORS via `CLIENT_ORIGIN`;
+- the auth cookie automatically switches to `SameSite=None; Secure` when
+  `CLIENT_ORIGIN` is set in production, so it is sent cross-site.
 
-No `CLIENT_ORIGIN` needed: Render's `RENDER_EXTERNAL_URL` is picked up
-automatically for CORS.
+### 1. MongoDB Atlas (database)
+
+Create a free M0 cluster, add a database user, allow network access from
+anywhere (`0.0.0.0/0`), and copy the connection string. Append the database name
+(e.g. `.../flowspace`). Keep it handy for both hosts.
+
+### 2. Render (API + Socket.io)
+
+1. In Render, create a new **Blueprint** and connect this repository. It reads
+   [`render.yaml`](render.yaml) and provisions a Node web service
+   (`npm install` → `npm start --workspace server`) with a `/health` check.
+2. In the service's **Environment**, set:
+   - `MONGO_URI` — your Atlas connection string.
+   - `CLIENT_ORIGIN` — the Vercel app origin (step 3), e.g.
+     `https://<your-app>.vercel.app` (no trailing slash). Use your custom domain
+     instead if you add one.
+   - `JWT_SECRET` — generated automatically by the blueprint; override it if
+     you prefer your own long random value.
+   - `NODE_ENV=production` — preset by the blueprint.
+3. Deploy and note the Render service URL — the Vercel app needs it next.
+
+### 3. Vercel (React client)
+
+1. Create a new Vercel project and import this repository.
+2. Set **Root Directory** to `client` (the Vite app lives there). Vercel detects
+   Vite automatically; if asked, use build command `npm run build` and output
+   directory `dist`. The committed `client/vercel.json` supplies the SPA
+   fallback so client-side routes like `/board/:id` work on refresh.
+3. Add an environment variable:
+   - `VITE_API_URL` = `https://<your-render-service>.onrender.com/api`
+     (include `/api`; the socket origin is derived from it).
+4. Deploy. Open the Vercel URL, sign up, and create a board — REST, cookies, and
+   live Socket.io updates all route to Render.
+
+### Environment variable reference
+
+| Host | Variable | Purpose |
+|------|----------|---------|
+| Render | `MONGO_URI` | MongoDB Atlas connection string (required in production) |
+| Render | `JWT_SECRET` | Signs auth tokens (required in production) |
+| Render | `CLIENT_ORIGIN` | Vercel origin allowed by CORS/Socket.io; enables cross-site cookies |
+| Render | `REDIS_URL` | Optional Socket.io Redis adapter for multiple instances |
+| Render | `COOKIE_SAMESITE` | Optional override (`lax`/`none`); auto-selected from `CLIENT_ORIGIN` |
+| Vercel | `VITE_API_URL` | Render API base URL, including `/api` |
+
+No `.env` file is committed or needed for production — secrets and URLs are set
+in the Render and Vercel dashboards. Locally, `.env` is gitignored; copy the
+example files when you want to override defaults.
+
+### Can I reuse existing free tiers?
+
+Yes. If you already use the free plans for another app, you can host this one on
+the same accounts, with a few limits to keep in mind:
+
+- **MongoDB Atlas:** an M0 cluster allows one free cluster *per project*, so
+  either create a new project (with its own free M0) or reuse your existing
+  cluster with a **separate database name** (e.g. `flowspace`) and a dedicated
+  database user. The M0 limits (512 MB, 100 ops/sec, shared RAM) are shared with
+  any other databases on that cluster.
+- **Render:** the 750 free instance hours per month are shared by all free web
+  services in a workspace. One always-on service uses almost all of them
+  (~730 h/month), so a second free service that never sleeps can exhaust the
+  allowance. Free services sleep after 15 minutes idle, and sleeping uses no
+  hours — low-traffic apps usually fit, but consider upgrading if both need to
+  stay awake.
+- **Vercel:** the Hobby plan supports multiple projects, so reusing your account
+  is fine.
+
+### Local development
+
+Keep `VITE_API_URL` unset (or empty in `client/.env`) so Vite proxies `/api` and
+`/socket.io` to `localhost:4000`. Copy `.env.example` → `.env` at the repo root
+to configure the server. Run `npm run dev:server` and `npm run dev:client` in
+separate terminals.
+
+> Prefer a single origin? You can still host everything from Render: build the
+> client in the service (`npm install --include=dev && npm run build --workspace
+> client`) and leave `CLIENT_ORIGIN` unset so `SameSite=Lax` applies. The server
+> serves `client/dist` automatically when that build exists.
 
 ## Roadmap
 
@@ -268,8 +337,12 @@ automatically for CORS.
 - [x] Optimistic UI + conflict resolution
 - [x] Persistent local database + activity history
 - [x] Hardening — httpOnly-cookie auth, rate limiting, Zod validation, pagination, transactional deletes, Redis scaling
-- [x] Deploy config — single-service Render blueprint + MongoDB Atlas
+- [x] Deploy config — Vercel client + Render API blueprint + MongoDB Atlas
 - [ ] Member-invite UI (the API exists; front-end pending)
 - [ ] Password reset / email verification (out of scope — see above)
 
 ---
+
+## License
+
+Released under the [MIT License](LICENSE).

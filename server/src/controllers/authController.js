@@ -4,11 +4,13 @@ import { signToken, TOKEN_COOKIE } from '../utils/token.js';
 import { env } from '../config/env.js';
 
 // httpOnly cookie so the JWT is never exposed to page JavaScript (mitigates XSS
-// token theft). SameSite=lax blocks cross-site sends → basic CSRF protection.
+// token theft). SameSite=Lax gives basic CSRF protection for same-origin setups;
+// for a cross-origin SPA (Vercel → Render) env.cookieSameSite is "none" so the
+// cookie is sent cross-site — Secure is always on in production.
 function cookieOptions() {
   return {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: env.cookieSameSite,
     secure: env.nodeEnv === 'production',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     path: '/',

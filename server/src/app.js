@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cors from 'cors';
@@ -36,9 +37,12 @@ export function createApp() {
   app.use('/api/lists', listRoutes);
   app.use('/api/cards', cardRoutes);
 
-  // In production, serve the built React app from this same origin so the
-  // httpOnly auth cookie and Socket.io connection are first-party (no CORS).
-  if (env.nodeEnv === 'production') {
+  // Optional: when the React app IS built into client/dist (single-service
+  // Render deploy), serve it from this same origin so the httpOnly auth cookie
+  // and Socket.io connection are first-party. With the Vercel + Render split,
+  // client/dist is absent — skip static serving instead of crashing.
+  const hasClientBuild = fs.existsSync(path.join(clientDist, 'index.html'));
+  if (env.nodeEnv === 'production' && hasClientBuild) {
     app.use(express.static(clientDist));
     // SPA fallback — non-API GETs return index.html so client-side routes work.
     app.get('*', (req, res, next) => {
