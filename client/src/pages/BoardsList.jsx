@@ -8,6 +8,7 @@ export default function BoardsList() {
   const [title, setTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     api
@@ -19,13 +20,17 @@ export default function BoardsList() {
 
   async function createBoard(e) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || creating) return;
+    setCreating(true);
     try {
       const { data } = await api.post('/boards', { title: title.trim() });
       setBoards((prev) => [data.board, ...prev]);
       setTitle('');
+      setError('');
     } catch (err) {
       setError(err.message);
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -42,10 +47,14 @@ export default function BoardsList() {
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          disabled={creating}
           placeholder={'Name a new board — "Q3 Launch", "Bug triage"…'}
-          className="flex-1 rounded-lg border border-line bg-surface px-3 py-2.5 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
+          className="flex-1 rounded-lg border border-line bg-surface px-3 py-2.5 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
         />
-        <button className="rounded-lg bg-accent px-5 py-2.5 font-semibold text-white shadow-sm transition hover:bg-accent-ink">
+        <button
+          disabled={creating}
+          className="rounded-lg bg-accent px-5 py-2.5 font-semibold text-white shadow-sm transition hover:bg-accent-ink disabled:opacity-60"
+        >
           Create
         </button>
       </form>
@@ -106,7 +115,7 @@ export default function BoardsList() {
       )}
 
       <footer className="mt-16 border-t border-line pt-6 text-sm text-muted">
-        Flowspace — a small real-time board, built by Shamratha.
+        Flowspace — a small real-time board.
       </footer>
     </div>
   );
