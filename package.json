@@ -11,7 +11,8 @@
     "dev": "npm run dev --workspace server",
     "dev:client": "npm run dev --workspace client",
     "dev:server": "npm run dev --workspace server",
-    "test": "npm run test --workspace server",
+    "test": "npm run test --workspace server && npm run test:client",
+    "test:client": "node --test client/src/utils/boardState.test.js",
     "start": "npm run start --workspace server"
   },
   "engines": {

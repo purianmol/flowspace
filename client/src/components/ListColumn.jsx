@@ -15,6 +15,7 @@ export default function ListColumn({
 }) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const { setNodeRef, isOver } = useDroppable({
     id: list._id,
@@ -23,10 +24,20 @@ export default function ListColumn({
 
   async function submit(e) {
     e.preventDefault();
-    if (!title.trim()) return;
-    await onAddCard(list._id, title.trim());
-    setTitle('');
-    setAdding(false);
+    const trimmed = title.trim();
+    // Ignore repeated submits (e.g. Enter held down) while the first POST is in
+    // flight — otherwise each press creates a separate card on the server.
+    if (!trimmed || saving) return;
+    setSaving(true);
+    try {
+      const ok = await onAddCard(list._id, trimmed);
+      if (ok !== false) {
+        setTitle('');
+        setAdding(false);
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -73,9 +84,10 @@ export default function ListColumn({
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => !title && setAdding(false)}
+              onBlur={() => !title && !saving && setAdding(false)}
+              disabled={saving}
               placeholder="What needs doing?"
-              className="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              className="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             />
           </form>
         ) : (

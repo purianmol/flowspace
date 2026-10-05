@@ -12,6 +12,12 @@ import { arrayMove } from '@dnd-kit/sortable';
 import { api } from '../api/client.js';
 import { getSocket } from '../socket.js';
 import { positionBetween } from '../utils/position.js';
+import {
+  addCardOnce,
+  addListOnce,
+  addActivityOnce,
+  applyCardPatch,
+} from '../utils/boardState.js';
 import ListColumn from '../components/ListColumn.jsx';
 import CardModal from '../components/CardModal.jsx';
 import ConflictDialog from '../components/ConflictDialog.jsx';
@@ -102,25 +108,29 @@ export default function BoardView() {
   useEffect(() => {
     const socket = getSocket();
 
+    // Join immediately (Socket.io buffers the emit until connected). The initial
+    // fetch above already loaded the board, so only a *re*connect needs resync.
+    let connectedBefore = socket.connected;
     socket.emit('board:join', id);
 
-    // On reconnect, re-join the room and refresh everything missed while offline.
     function onReconnect() {
-      socket.emit('board:join', id);
-      api.get(`/boards/${id}`).then(({ data }) => {
-        setBoard(data.board);
-        setLists(data.lists);
-        setCardsByList(groupCards(data.lists, data.cards));
-      });
-      reloadActivities();
+      if (connectedBefore) {
+        socket.emit('board:join', id);
+        api.get(`/boards/${id}`).then(({ data }) => {
+          setBoard(data.board);
+          setLists(data.lists);
+          setCardsByList(groupCards(data.lists, data.cards));
+        });
+        reloadActivities();
+      }
+      connectedBefore = true;
     }
 
     function onCardCreated({ card }) {
       setCardsByList((prev) => {
         const listCards = prev[card.list] ?? [];
-        const exists = listCards.some((c) => c._id === card._id);
-        if (exists) return prev;
-        return { ...prev, [card.list]: [...listCards, card] };
+        const next = addCardOnce(listCards, card);
+        return next === listCards ? prev : { ...prev, [card.list]: next };
       });
     }
 
@@ -155,10 +165,7 @@ export default function BoardView() {
     }
 
     function onListCreated({ list }) {
-      setLists((prev) => {
-        if (prev.some((l) => l._id === list._id)) return prev;
-        return [...prev, list];
-      });
+      setLists((prev) => addListOnce(prev, list));
       setCardsByList((prev) => (prev[list._id] ? prev : { ...prev, [list._id]: [] }));
     }
 
@@ -172,7 +179,7 @@ export default function BoardView() {
     }
 
     function onActivityCreated({ activity }) {
-      setActivities((prev) => [activity, ...prev]);
+      setActivities((prev) => addActivityOnce(prev, activity));
     }
 
     socket.on('connect', onReconnect);
@@ -270,27 +277,50 @@ export default function BoardView() {
       const { data } = await api.post(`/boards/${id}/lists`, {
         title: newListTitle.trim(),
       });
-      setLists((prev) => [...prev, data.list]);
-      setCardsByList((prev) => ({ ...prev, [data.list._id]: [] }));
+      // The list:created socket echo may already have added it — dedupe.
+      setLists((prev) => addListOnce(prev, data.list));
+      setCardsByList((prev) =>
+        prev[data.list._id] ? prev : { ...prev, [data.list._id]: [] }
+      );
       setNewListTitle('');
+      setError('');
     } catch (err) {
       setError(err.message);
     }
   }
 
+  // Returns true on success so the caller can keep/clear its input safely.
   async function addCard(listId, title) {
-    const { data } = await api.post(`/lists/${listId}/cards`, { title });
-    setCardsByList((prev) => ({ ...prev, [listId]: [...prev[listId], data.card] }));
+    try {
+      const { data } = await api.post(`/lists/${listId}/cards`, { title });
+      // The server broadcasts card:created before this response resolves, so the
+      // socket handler may have added the card already. Dedupe by id (see also
+      // addCardOnce) or the same card renders twice.
+      setCardsByList((prev) => {
+        const listCards = prev[listId] ?? [];
+        const next = addCardOnce(listCards, data.card);
+        return next === listCards ? prev : { ...prev, [listId]: next };
+      });
+      setError('');
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    }
   }
 
   async function deleteList(listId) {
-    await api.delete(`/lists/${listId}`);
-    setLists((prev) => prev.filter((l) => l._id !== listId));
-    setCardsByList((prev) => {
-      const next = { ...prev };
-      delete next[listId];
-      return next;
-    });
+    try {
+      await api.delete(`/lists/${listId}`);
+      setLists((prev) => prev.filter((l) => l._id !== listId));
+      setCardsByList((prev) => {
+        const next = { ...prev };
+        delete next[listId];
+        return next;
+      });
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   // Optimistic edit: apply the change locally right away, then reconcile with
@@ -301,14 +331,13 @@ export default function BoardView() {
       .flat()
       .find((c) => c._id === cardId);
 
-    // Optimistic local update.
+    // Optimistic local update. applyCardPatch only changes fields present in
+    // the patch, so a title-only save never blanks the description.
     setCardsByList((prev) => {
       const next = {};
       for (const [listId, cards] of Object.entries(prev)) {
         next[listId] = cards.map((c) =>
-          c._id === cardId
-            ? { ...c, title: patch.title, description: patch.description }
-            : c
+          c._id === cardId ? applyCardPatch(c, patch) : c
         );
       }
       return next;
@@ -360,15 +389,19 @@ export default function BoardView() {
   }
 
   async function deleteCard(cardId) {
-    await api.delete(`/cards/${cardId}`);
-    setCardsByList((prev) => {
-      const next = {};
-      for (const [listId, cards] of Object.entries(prev)) {
-        next[listId] = cards.filter((c) => c._id !== cardId);
-      }
-      return next;
-    });
-    setOpenCard(null);
+    try {
+      await api.delete(`/cards/${cardId}`);
+      setCardsByList((prev) => {
+        const next = {};
+        for (const [listId, cards] of Object.entries(prev)) {
+          next[listId] = cards.filter((c) => c._id !== cardId);
+        }
+        return next;
+      });
+      setOpenCard(null);
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   if (loading) return <div className="p-8 text-muted">Loading board…</div>;

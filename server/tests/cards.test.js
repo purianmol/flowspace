@@ -229,6 +229,50 @@ describe('activity history', () => {
   });
 });
 
+describe('real-time broadcasts', () => {
+  it('broadcasts card:created exactly once per create request', async () => {
+    const list = await addList();
+    const emitted = [];
+    app.set('io', {
+      to: () => ({ emit: (event, payload) => emitted.push({ event, payload }) }),
+    });
+
+    try {
+      const res = await owner
+        .auth(request(app).post(`/api/lists/${list._id}/cards`))
+        .send({ title: 'only once' });
+      expect(res.status).toBe(201);
+
+      const created = emitted.filter((e) => e.event === 'card:created');
+      expect(created).toHaveLength(1);
+      expect(String(created[0].payload.card._id)).toBe(res.body.card._id);
+
+      const boardRes = await owner.auth(request(app).get(`/api/boards/${board._id}`));
+      const matches = boardRes.body.cards.filter((c) => c._id === res.body.card._id);
+      expect(matches).toHaveLength(1);
+    } finally {
+      app.set('io', null);
+    }
+  });
+
+  it('broadcasts list:created exactly once per create request', async () => {
+    const emitted = [];
+    app.set('io', {
+      to: () => ({ emit: (event, payload) => emitted.push({ event, payload }) }),
+    });
+
+    try {
+      const res = await owner
+        .auth(request(app).post(`/api/boards/${board._id}/lists`))
+        .send({ title: 'Only once' });
+      expect(res.status).toBe(201);
+      expect(emitted.filter((e) => e.event === 'list:created')).toHaveLength(1);
+    } finally {
+      app.set('io', null);
+    }
+  });
+});
+
 describe('board hydration', () => {
   it('returns lists and cards ordered by position', async () => {
     const todo = await addList('To Do');
