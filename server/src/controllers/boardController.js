@@ -198,3 +198,30 @@ export async function removeMember(req, res, next) {
     next(err);
   }
 }
+
+// PATCH /api/boards/:boardId/members/:userId — change a member's role (owner only).
+export async function updateMemberRole(req, res, next) {
+  try {
+    const { userId } = req.params;
+    const { role } = req.body || {};
+
+    if (!['owner', 'member'].includes(role)) {
+      throw new ApiError(400, 'role must be "owner" or "member"');
+    }
+    if (String(userId) === String(req.board.owner)) {
+      throw new ApiError(400, 'Cannot change the role of the board owner');
+    }
+    if (!req.board.membershipOf(userId)) {
+      throw new ApiError(404, 'User is not a member of this board');
+    }
+
+    req.board.members = req.board.members.map((m) =>
+      String(m.user) === String(userId) ? { ...m, role } : m
+    );
+    await req.board.save();
+    await req.board.populate('members.user', 'name email');
+    res.json({ board: req.board });
+  } catch (err) {
+    next(err);
+  }
+}

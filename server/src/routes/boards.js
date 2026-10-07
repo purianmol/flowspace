@@ -10,6 +10,7 @@ import {
   deleteBoard,
   addMember,
   removeMember,
+  updateMemberRole,
 } from '../controllers/boardController.js';
 import { createList } from '../controllers/listController.js';
 import { validate, schemas } from '../middleware/validate.js';
@@ -44,6 +45,13 @@ router.post(
   requireRole('owner'),
   validate(schemas.addMember),
   addMember
+);
+router.patch(
+  '/:boardId/members/:userId',
+  loadBoard,
+  requireRole('owner'),
+  validate(schemas.updateMember),
+  updateMemberRole
 );
 router.delete(
   '/:boardId/members/:userId',

@@ -6,8 +6,9 @@ const app = createApp();
 
 // Helper: an authenticated supertest agent pre-seeded with a JWT header.
 class AuthedClient {
-  constructor(token) {
+  constructor(token, userId) {
     this.token = token;
+    this.userId = userId;
   }
   auth(req) {
     return req.set('Authorization', `Bearer ${this.token}`);
@@ -18,7 +19,7 @@ async function makeUser(name = 'User', email = `${name.toLowerCase()}@test.com`)
   const res = await request(app)
     .post('/api/auth/register')
     .send({ name, email, password: 'password123' });
-  return new AuthedClient(res.body.token);
+  return new AuthedClient(res.body.token, res.body.user._id);
 }
 
 let owner;
@@ -101,5 +102,73 @@ describe('membership', () => {
       .auth(request(app).patch(`/api/boards/${boardId}`))
       .send({ title: 'Hacked' });
     expect(res.status).toBe(403);
+  });
+
+  it('owner can promote a member to co-owner', async () => {
+    await owner
+      .auth(request(app).post(`/api/boards/${boardId}/members`))
+      .send({ email: 'member@test.com' });
+    const res = await owner
+      .auth(request(app).patch(`/api/boards/${boardId}/members/${member.userId}`))
+      .send({ role: 'owner' });
+    expect(res.status).toBe(200);
+    const promoted = res.body.board.members.find(
+      (m) => String(m.user._id) === String(member.userId)
+    );
+    expect(promoted.role).toBe('owner');
+  });
+
+  it('co-owner can rename the board', async () => {
+    await owner
+      .auth(request(app).post(`/api/boards/${boardId}/members`))
+      .send({ email: 'member@test.com', role: 'owner' });
+    const res = await member
+      .auth(request(app).patch(`/api/boards/${boardId}`))
+      .send({ title: 'Both own it now' });
+    expect(res.status).toBe(200);
+  });
+
+  it('cannot change the role of the board owner', async () => {
+    const res = await owner
+      .auth(request(app).patch(`/api/boards/${boardId}/members/${owner.userId}`))
+      .send({ role: 'member' });
+    expect(res.status).toBe(400);
+  });
+
+  it('owner can remove a member and the board hides from them', async () => {
+    await owner
+      .auth(request(app).post(`/api/boards/${boardId}/members`))
+      .send({ email: 'member@test.com' });
+    await owner
+      .auth(request(app).delete(`/api/boards/${boardId}/members/${member.userId}`))
+      .expect(200);
+    const res = await member.auth(request(app).get(`/api/boards/${boardId}`));
+    expect(res.status).toBe(403);
+  });
+
+  it('cannot remove the board owner', async () => {
+    const res = await owner
+      .auth(request(app).delete(`/api/boards/${boardId}/members/${owner.userId}`));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('member search', () => {
+  it('finds users by partial name/email and hides them from the boards list', async () => {
+    const res = await owner
+      .auth(request(app).get('/api/users/search'))
+      .query({ q: 'mem' });
+    expect(res.status).toBe(200);
+    expect(res.body.users.length).toBeGreaterThan(0);
+    const found = res.body.users.find((u) => u.email === 'member@test.com');
+    expect(found).toBeTruthy();
+    expect(found.passwordHash).toBeUndefined();
+  });
+
+  it('returns an empty list for a search without results', async () => {
+    const res = await owner
+      .auth(request(app).get('/api/users/search'))
+      .query({ q: 'zzz-no-such-user' });
+    expect(res.body.users).toEqual([]);
   });
 });

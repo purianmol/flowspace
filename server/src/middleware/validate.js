@@ -46,6 +46,12 @@ export const schemas = {
     email: z.string().trim().toLowerCase().email('Invalid email'),
     role: z.enum(['owner', 'member']).optional(),
   }),
+  updateMember: z.object({
+    role: z.enum(['owner', 'member']),
+  }),
+  searchMembers: z.object({
+    q: z.string().trim().min(1).max(80).optional(),
+  }),
   createList: z.object({ title: trimmed(120, 'title') }),
   updateList: z.object({ title: trimmed(120, 'title').optional(), ...reorder }),
   createCard: z.object({
