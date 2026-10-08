@@ -1,21 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-
-// Initials avatar so the header feels a little more personal.
-function Avatar({ name = '' }) {
-  const initials = name
-    .split(' ')
-    .map((w) => w[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-  return (
-    <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-xs font-semibold text-paper">
-      {initials || '?'}
-    </span>
-  );
-}
+import Avatar from './Avatar.jsx';
 
 export default function Navbar() {
   const { user, logout } = useAuth();

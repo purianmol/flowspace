@@ -18,6 +18,9 @@ import {
   addActivityOnce,
   applyCardPatch,
 } from '../utils/boardState.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import Avatar from '../components/Avatar.jsx';
+import MembersPanel from '../components/MembersPanel.jsx';
 import ListColumn from '../components/ListColumn.jsx';
 import CardModal from '../components/CardModal.jsx';
 import ConflictDialog from '../components/ConflictDialog.jsx';
@@ -48,6 +51,7 @@ function replaceById(byList, card) {
 
 export default function BoardView() {
   const { id } = useParams();
+  const { user } = useAuth();
   const [board, setBoard] = useState(null);
   const [lists, setLists] = useState([]);
   const [cardsByList, setCardsByList] = useState({});
@@ -57,6 +61,8 @@ export default function BoardView() {
   const [activities, setActivities] = useState([]);
   const [activityCursor, setActivityCursor] = useState(null);
   const [showActivity, setShowActivity] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
+  const [online, setOnline] = useState([]);
   const [newListTitle, setNewListTitle] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -111,7 +117,6 @@ export default function BoardView() {
     // Join immediately (Socket.io buffers the emit until connected). The initial
     // fetch above already loaded the board, so only a *re*connect needs resync.
     let connectedBefore = socket.connected;
-    socket.emit('board:join', id);
 
     function onReconnect() {
       if (connectedBefore) {
@@ -182,6 +187,15 @@ export default function BoardView() {
       setActivities((prev) => addActivityOnce(prev, activity));
     }
 
+    function onPresenceUpdate({ online: users }) {
+      setOnline(users.map(String));
+    }
+
+    // Initial presence list arrives in the join ack (or the first presence:update).
+    socket.emit('board:join', id, ({ ok, online: users } = {}) => {
+      if (ok && users) setOnline(users.map(String));
+    });
+
     socket.on('connect', onReconnect);
     socket.on('card:created', onCardCreated);
     socket.on('card:updated', onCardUpdated);
@@ -189,6 +203,7 @@ export default function BoardView() {
     socket.on('list:created', onListCreated);
     socket.on('list:deleted', onListDeleted);
     socket.on('activity:created', onActivityCreated);
+    socket.on('presence:update', onPresenceUpdate);
 
     return () => {
       socket.emit('board:leave', id);
@@ -199,6 +214,7 @@ export default function BoardView() {
       socket.off('list:created', onListCreated);
       socket.off('list:deleted', onListDeleted);
       socket.off('activity:created', onActivityCreated);
+      socket.off('presence:update', onPresenceUpdate);
     };
   }, [id]);
 
@@ -409,7 +425,7 @@ export default function BoardView() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-5 flex items-center gap-3">
+      <div className="mb-5 flex flex-wrap items-center gap-3">
         <Link
           to="/"
           className="rounded-lg border border-line bg-surface px-2.5 py-1 text-sm text-muted transition hover:text-ink"
@@ -420,9 +436,41 @@ export default function BoardView() {
         <span className="ml-1 rounded-full bg-teal/15 px-2 py-0.5 text-xs font-medium text-teal">
           live
         </span>
+
+        {/* Who's online right now (live presence). */}
+        {board?.members?.length > 0 && (
+          <div className="flex items-center">
+            <div className="flex -space-x-2">
+              {board.members.slice(0, 5).map((m) => (
+                <Avatar
+                  key={String(m.user._id)}
+                  name={m.user.name}
+                  size="sm"
+                  online={online.includes(String(m.user._id))}
+                />
+              ))}
+            </div>
+            {board.members.length > 5 && (
+              <span className="ml-1.5 text-xs font-medium text-muted">
+                +{board.members.length - 5}
+              </span>
+            )}
+          </div>
+        )}
+
+        <button
+          onClick={() => setShowMembers(true)}
+          className="ml-auto flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:border-ink/30 hover:shadow-sm"
+        >
+          Members
+          <span className="rounded-full bg-ink/5 px-1.5 text-xs text-muted">
+            {board?.members?.length ?? 0}
+          </span>
+        </button>
+
         <button
           onClick={() => setShowActivity(true)}
-          className="ml-auto flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:border-ink/30 hover:shadow-sm"
+          className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:border-ink/30 hover:shadow-sm"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" className="text-muted">
             <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
@@ -505,6 +553,21 @@ export default function BoardView() {
         onLoadMore={loadMoreActivity}
         onClose={() => setShowActivity(false)}
       />
+
+      {board && (
+        <MembersPanel
+          open={showMembers}
+          boardId={id}
+          members={board.members}
+          currentUserId={user?._id}
+          isOwner={board.members.some(
+            (m) => String(m.user._id) === String(user?._id) && m.role === 'owner'
+          )}
+          online={online}
+          onMembersChange={(members) => setBoard((prev) => ({ ...prev, members }))}
+          onClose={() => setShowMembers(false)}
+        />
+      )}
     </div>
   );
 }
