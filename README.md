@@ -13,7 +13,8 @@ powered by Socket.io rather than polling. Every action is recorded in a live
 
 ## Highlights
 
-- **Auth & permissions** — JWT (bcrypt-hashed passwords); board **owner** vs **member** roles.
+- **Auth & permissions** — JWT (bcrypt-hashed passwords); board **owner** vs **member** roles, with owner-managed membership (invite by email/name search, promote co-owners, remove).
+- **Live presence** — every connected collaborator appears on the board header (green dot = online now), driven by Socket.io.
 - **Boards / lists / cards** — full CRUD with drag-and-drop, backed by fractional-position ordering (O(1) reorders).
 - **Real-time sync** — one person moves a card, everyone sees it instantly. "Commit then broadcast": the DB stays the single source of truth.
 - **Activity history** — a durable, live feed of who did what and when, per board.
@@ -222,7 +223,9 @@ manage members; a **member** can edit lists and cards.
 | PATCH  | `/api/boards/:id`                 | **owner** | Rename the board |
 | DELETE | `/api/boards/:id`                 | **owner** | Delete board (cascades lists, cards, activity) |
 | POST   | `/api/boards/:id/members`         | **owner** | Add a member by email |
+| PATCH  | `/api/boards/:id/members/:userId` | **owner** | Promote/demote a member (owner ↔ member) |
 | DELETE | `/api/boards/:id/members/:userId` | **owner** | Remove a member |
+| GET    | `/api/users/search?q=`            | JWT       | Find users to invite (name/email search) |
 | POST   | `/api/boards/:id/lists`           | member    | Add a list |
 | PATCH  | `/api/lists/:id`                  | member    | Rename / reorder a list |
 | DELETE | `/api/lists/:id`                  | member    | Delete a list (cascades its cards) |
@@ -338,7 +341,7 @@ separate terminals.
 - [x] Persistent local database + activity history
 - [x] Hardening — httpOnly-cookie auth, rate limiting, Zod validation, pagination, transactional deletes, Redis scaling
 - [x] Deploy config — Vercel client + Render API blueprint + MongoDB Atlas
-- [ ] Member-invite UI (the API exists; front-end pending)
+- [x] Member management UI — invite (search), promote co-owners, remove (API + panel)
 - [ ] Password reset / email verification (out of scope — see above)
 
 ---
