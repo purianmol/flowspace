@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   DndContext,
   DragOverlay,
@@ -51,6 +51,7 @@ function replaceById(byList, card) {
 
 export default function BoardView() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [board, setBoard] = useState(null);
   const [lists, setLists] = useState([]);
@@ -191,6 +192,11 @@ export default function BoardView() {
       setOnline(users.map(String));
     }
 
+    // The board was deleted (owner action elsewhere) — this view is gone.
+    function onBoardDeleted({ boardId }) {
+      if (String(boardId) === String(id)) navigate('/');
+    }
+
     // Initial presence list arrives in the join ack (or the first presence:update).
     socket.emit('board:join', id, ({ ok, online: users } = {}) => {
       if (ok && users) setOnline(users.map(String));
@@ -204,6 +210,7 @@ export default function BoardView() {
     socket.on('list:deleted', onListDeleted);
     socket.on('activity:created', onActivityCreated);
     socket.on('presence:update', onPresenceUpdate);
+    socket.on('board:deleted', onBoardDeleted);
 
     return () => {
       socket.emit('board:leave', id);
@@ -215,6 +222,7 @@ export default function BoardView() {
       socket.off('list:deleted', onListDeleted);
       socket.off('activity:created', onActivityCreated);
       socket.off('presence:update', onPresenceUpdate);
+      socket.off('board:deleted', onBoardDeleted);
     };
   }, [id]);
 

@@ -271,6 +271,22 @@ describe('real-time broadcasts', () => {
       app.set('io', null);
     }
   });
+
+  it('broadcasts board:deleted when the board is removed', async () => {
+    const emitted = [];
+    app.set('io', {
+      to: () => ({ emit: (event, payload) => emitted.push({ event, payload }) }),
+    });
+
+    try {
+      await owner.auth(request(app).delete(`/api/boards/${board._id}`)).expect(204);
+      const deleted = emitted.find((e) => e.event === 'board:deleted');
+      expect(deleted).toBeTruthy();
+      expect(String(deleted.payload.boardId)).toBe(String(board._id));
+    } finally {
+      app.set('io', null);
+    }
+  });
 });
 
 describe('board hydration', () => {

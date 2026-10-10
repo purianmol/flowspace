@@ -221,7 +221,7 @@ manage members; a **member** can edit lists and cards.
 | GET    | `/api/boards/:id`                 | member    | Board hydrated with its lists + cards |
 | GET    | `/api/boards/:id/activity?cursor&limit` | member | Activity feed (newest first, cursor-paginated) |
 | PATCH  | `/api/boards/:id`                 | **owner** | Rename the board |
-| DELETE | `/api/boards/:id`                 | **owner** | Delete board (cascades lists, cards, activity) |
+| DELETE | `/api/boards/:id`                 | **owner** | Delete board — cascades lists, cards, activity, and kicks viewers |
 | POST   | `/api/boards/:id/members`         | **owner** | Add a member by email |
 | PATCH  | `/api/boards/:id/members/:userId` | **owner** | Promote/demote a member (owner ↔ member) |
 | DELETE | `/api/boards/:id/members/:userId` | **owner** | Remove a member |

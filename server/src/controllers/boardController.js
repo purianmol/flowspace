@@ -6,6 +6,7 @@ import { Card } from '../models/Card.js';
 import { Activity } from '../models/Activity.js';
 import { ApiError } from '../utils/ApiError.js';
 import { logActivity } from '../utils/activity.js';
+import { emitToBoard } from '../utils/emit.js';
 
 // GET /api/boards?limit&offset — boards the caller is a member of (paginated).
 export async function listBoards(req, res, next) {
@@ -127,12 +128,15 @@ export async function deleteBoard(req, res, next) {
     } finally {
       await session.endSession();
     }
+    // Kick anyone currently viewing the board (room is destroyed with it).
+    emitToBoard(req, boardId, 'board:deleted', { boardId: String(boardId) });
     return res.status(204).end();
   } catch (err) {
     // Transactions require a replica set (Atlas has one; a single local mongod
     // does not). Fall back to sequential deletes there.
     if (isTransactionUnsupported(err)) {
       await wipe();
+      emitToBoard(req, boardId, 'board:deleted', { boardId: String(boardId) });
       return res.status(204).end();
     }
     next(err);

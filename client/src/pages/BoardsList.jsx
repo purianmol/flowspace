@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { listColor } from '../theme.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 export default function BoardsList() {
+  const { user } = useAuth();
   const [boards, setBoards] = useState([]);
   const [title, setTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     api
@@ -31,6 +34,23 @@ export default function BoardsList() {
       setError(err.message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  // Owner-only: delete the board and everything in it (cascades server-side).
+  async function deleteBoard(id) {
+    if (deletingId) return;
+    const board = boards.find((b) => b._id === id);
+    if (!window.confirm(`Delete "${board?.title || 'this board'}" and everything in it?`)) return;
+    setDeletingId(id);
+    try {
+      await api.delete(`/boards/${id}`);
+      setBoards((prev) => prev.filter((b) => b._id !== id));
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -86,8 +106,11 @@ export default function BoardsList() {
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {boards.map((b, i) => {
             const color = listColor(i);
+            const isOwner = b.members.some(
+              (m) => String(m.user._id) === String(user?._id) && m.role === 'owner'
+            );
             return (
-              <li key={b._id}>
+              <li key={b._id} className="group relative">
                 <Link
                   to={`/boards/${b._id}`}
                   className="card-lift block overflow-hidden rounded-xl border border-line bg-surface shadow-sm"
@@ -108,6 +131,18 @@ export default function BoardsList() {
                     </div>
                   </div>
                 </Link>
+
+                {isOwner && (
+                  <button
+                    onClick={() => deleteBoard(b._id)}
+                    disabled={deletingId === b._id}
+                    title="Delete board"
+                    aria-label={`Delete ${b.title}`}
+                    className="absolute right-2 top-2 z-10 grid h-7 w-7 place-items-center rounded-md bg-ink/70 text-sm text-white opacity-0 shadow-sm transition hover:bg-accent-ink focus:opacity-100 group-hover:opacity-100 disabled:opacity-60"
+                  >
+                    {deletingId === b._id ? '…' : '✕'}
+                  </button>
+                )}
               </li>
             );
           })}
